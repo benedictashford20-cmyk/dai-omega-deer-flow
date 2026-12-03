@@ -22,6 +22,7 @@ from app.gateway.auth_disabled import (
     AUTH_SOURCE_INTERNAL,
     AUTH_SOURCE_PAT,
     AUTH_SOURCE_SESSION,
+    AUTH_SOURCE_SUPABASE,
     get_auth_disabled_user,
     is_auth_disabled,
 )
@@ -124,22 +125,37 @@ class AuthMiddleware(BaseHTTPMiddleware):
             # Auth-disabled mode is an operator override of all authentication,
             # so it stays ahead of the Bearer check (a stray Authorization
             # header from a proxy must not 401 an E2E sandbox).
-            from app.gateway.auth.pat import authenticate_pat, is_pat_allowed_route
+            from app.gateway.auth.pat import PAT_TOKEN_PREFIX, authenticate_pat, is_pat_allowed_route
 
-            try:
-                user, pat_scopes = await authenticate_pat(request.app, authorization)
-            except HTTPException as exc:
-                return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
-            # Default-deny route boundary (#5041 review P1-1): scopes only
-            # constrain @require_permission routes, so any route outside the
-            # explicit PAT policy is closed to PAT callers outright — an
-            # all-scopes token must not reach undecorated mutation routes.
-            if not is_pat_allowed_route(request.method, get_request_route_path(request)):
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "PAT credentials are not permitted on this route"},
-                )
-            auth_source = AUTH_SOURCE_PAT
+            bearer_token = authorization.partition(" ")[2].strip() if authorization.lower().startswith("bearer ") else ""
+
+            if bearer_token.startswith(PAT_TOKEN_PREFIX):
+                try:
+                    user, pat_scopes = await authenticate_pat(request.app, authorization)
+                except HTTPException as exc:
+                    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+                # Default-deny route boundary (#5041 review P1-1): scopes only
+                # constrain @require_permission routes, so any route outside the
+                # explicit PAT policy is closed to PAT callers outright — an
+                # all-scopes token must not reach undecorated mutation routes.
+                if not is_pat_allowed_route(request.method, get_request_route_path(request)):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "PAT credentials are not permitted on this route"},
+                    )
+                auth_source = AUTH_SOURCE_PAT
+            else:
+                # Second Bearer flavour: Supabase access tokens from the shared
+                # daiizen account. Only app_metadata/user_metadata.role may
+                # decide admin; the top-level ``role`` claim is PostgREST's
+                # "authenticated" and is ignored by the verifier.
+                from app.gateway.auth.supabase import authenticate_supabase_request
+
+                try:
+                    user = await authenticate_supabase_request(request)
+                except HTTPException as exc:
+                    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+                auth_source = AUTH_SOURCE_SUPABASE
         elif access_token:
             # Strict JWT validation: reject junk/expired tokens with 401
             # right here instead of silently passing through. This closes
