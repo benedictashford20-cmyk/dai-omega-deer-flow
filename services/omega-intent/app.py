@@ -2,7 +2,7 @@
 
 生产部署：HK 43.129.72.104 /opt/omega-intent，systemd 单元 omega-intent，
 127.0.0.1:8801，nginx 由 api.dai-yan.me/omega-intent/ 反代。
-模型走 OpenAI 兼容网关（默认阿里云百炼 qwen-plus）。
+模型走 OpenAI 兼容网关（默认 DeepSeek deepseek-flash）。
 """
 import json
 import os
@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 BASE_URL = os.getenv("OMEGA_INTENT_BASE_URL", "").rstrip("/")
 API_KEY = os.getenv("OMEGA_INTENT_API_KEY", "")
-MODEL = os.getenv("OMEGA_INTENT_MODEL", "qwen-plus")
+MODEL = os.getenv("OMEGA_INTENT_MODEL", "deepseek-flash")
 TOKEN = os.getenv("OMEGA_INTENT_TOKEN", "")
 
 CATEGORIES = [
@@ -165,8 +165,15 @@ async def shop_chat(body: ChatRequest, authorization: Optional[str] = Header(Non
     user_text = body.message if not body.order else f"{body.message} (order {body.order})"
     msgs.append({"role": "user", "content": user_text})
 
-    content = await call_model(msgs, max_tokens=500)
-    raw = parse_json(content)
+    raw = None
+    for attempt in range(2):
+        content = await call_model(msgs, max_tokens=900)
+        try:
+            raw = parse_json(content)
+            break
+        except HTTPException:
+            if attempt == 1:
+                raise
     ids = [str(x) for x in (raw.get("productIds") or [])][:4]
     valid = {str(c.get("id")) for c in slim}
     ids = [i for i in ids if i in valid]

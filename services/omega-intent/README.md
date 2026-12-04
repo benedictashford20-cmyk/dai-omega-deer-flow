@@ -16,9 +16,9 @@ daiizen 应用层的对话框把「压缩后的在售目录」投影到这里，
 ## 环境变量（/opt/omega-intent/.env，600）
 
 ```
-OMEGA_INTENT_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-OMEGA_INTENT_API_KEY=...        # 百炼 key
-OMEGA_INTENT_MODEL=qwen-plus
+OMEGA_INTENT_BASE_URL=https://api.deepseek.com/v1
+OMEGA_INTENT_API_KEY=...        # DeepSeek key
+OMEGA_INTENT_MODEL=deepseek-flash
 OMEGA_INTENT_TOKEN=...          # 32 hex，服务间令牌
 ```
 
@@ -42,4 +42,9 @@ location /omega-intent/ { proxy_pass http://127.0.0.1:8801/; proxy_read_timeout 
 
 - 宿主机 Ollama：`llama3.2:1b` 复读示例、`qwen2.5:3b` 关键词退化、`gemma3:4b` 在 2C/3GB OOM。
 - 原 omega 容器三家云 key（DeepSeek/Zhipu/Groq）全部 401/403 失效。
-- 阿里云百炼 qwen-plus：意图 JSON 1.2–1.3s、shop-chat 1.5–2.5s，分类/预算/语言均正确，故定为默认。
+- 阿里云百炼 qwen-plus：可用，1.2–2.5s，分类/预算/语言正确（曾作过渡）。
+- DeepSeek deepseek-flash：1.6–1.8s，JSON 稳定、选品准确、余额 78.23 元，**定为默认**。
+- DeepSeek deepseek-v4-pro：5.3s 且 JSON 截断，暂不用。
+- 智谱 glm-4.6 可用（1.3s）；glm-5.3-flash 6.8s JSON 失败，暂不用。
+- Kimi kimi-k2.6 可用但要求 temperature=1；MiniMax M3.1-Flash 10.7s JSON 失败。
+- 输出预算 900 tokens + JSON 解析失败重试一次，避免长回答被截断后回落。
