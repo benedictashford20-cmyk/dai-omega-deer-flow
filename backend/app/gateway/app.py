@@ -29,6 +29,7 @@ from app.gateway.routers import (
     github_webhooks,
     input_polish,
     integrations,
+    intent,
     knowledge,
     mcp,
     mcp_tasks,
@@ -932,6 +933,9 @@ This gateway provides runtime endpoints for agent runs plus custom endpoints for
 
     # Read-only RAGFlow catalog for chat knowledge-scope selection.
     app.include_router(knowledge.router)
+
+    # OS 层意图理解：/api/v1/intent（daiizen 等上层应用调用，服务间令牌鉴权）
+    app.include_router(intent.router)
 
     # Artifacts API is mounted at /api/threads/{thread_id}/artifacts
     app.include_router(artifacts.router)
