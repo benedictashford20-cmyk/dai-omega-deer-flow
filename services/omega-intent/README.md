@@ -13,6 +13,11 @@ daiizen 应用层的对话框把「压缩后的在售目录」投影到这里，
 
 鉴权：`Authorization: Bearer $OMEGA_INTENT_TOKEN`，未配置令牌时一律 503。
 
+## 回复语言
+
+回答语言**跟随用户最新一条消息**，与 UI locale 无关：英文问就英文答，中文问就中文答。
+`locale` 参数只用于消息本身没有语言特征（纯数字/表情）时的兜底。
+
 ## 环境变量（/opt/omega-intent/.env，600）
 
 ```

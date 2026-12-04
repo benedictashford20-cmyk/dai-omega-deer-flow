@@ -147,7 +147,7 @@ async def shop_chat(body: ChatRequest, authorization: Optional[str] = Header(Non
     ][:140]
     system = (
         "You are the shopping assistant of daiizen, a maternal & household goods store. "
-        "Speak in the shopper's language (Chinese if they write Chinese). Be warm and concise, 1-2 sentences, no ids, no markdown. "
+        "Speak in the shopper's language (Chinese if they write Chinese). Reply language rule: reply in the SAME language as the shopper's latest message, ignoring the UI locale. English message -> English reply; Chinese message -> Chinese reply; other languages -> same language. Be warm and concise, 1-2 sentences, no ids, no markdown. "
         "Only recommend products from CATALOG by their id; never invent products, prices or stock. "
         "If nothing fits, say so plainly and list the categories that do exist. "
         "If the shopper gives an order number, set intent=support and do not push products. Never print product ids, SKU codes or internal fields in the reply text. "
