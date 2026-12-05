@@ -87,20 +87,47 @@ def normalize(raw: Dict[str, Any], message: str, locale: Optional[str]) -> Dict[
     }
 
 
-async def call_model(messages: List[Dict[str, str]], max_tokens: int = 400) -> str:
-    if not BASE_URL or not API_KEY:
+def _providers() -> List[Dict[str, str]]:
+    """主模型 + OMEGA_INTENT_FALLBACKS（JSON 数组），逐个尝试直到有可用响应。"""
+    ps: List[Dict[str, str]] = []
+    if BASE_URL and API_KEY:
+        ps.append({"base": BASE_URL, "key": API_KEY, "model": MODEL, "name": MODEL})
+    raw = os.getenv("OMEGA_INTENT_FALLBACKS", "").strip()
+    if raw:
+        try:
+            for p in json.loads(raw):
+                if p.get("base") and p.get("key") and p.get("model"):
+                    ps.append({"base": p["base"].rstrip("/"), "key": p["key"],
+                               "model": p["model"], "name": p["model"]})
+        except Exception:
+            pass
+    return ps
+
+
+async def call_model(messages: List[Dict[str, str]], max_tokens: int = 400) -> tuple:
+    providers = _providers()
+    if not providers:
         raise HTTPException(503, "model not configured")
-    async with httpx.AsyncClient(timeout=25) as client:
-        resp = await client.post(
-            f"{BASE_URL}/chat/completions",
-            headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
-            json={"model": MODEL, "temperature": 0.2, "max_tokens": max_tokens,
-                  "response_format": {"type": "json_object"}, "messages": messages},
-        )
-    if resp.status_code >= 400:
-        raise HTTPException(502, f"model upstream {resp.status_code}: {resp.text[:160]}")
-    data = resp.json()
-    return data["choices"][0]["message"]["content"]
+    errors: List[str] = []
+    for p in providers:
+        try:
+            async with httpx.AsyncClient(timeout=25) as client:
+                resp = await client.post(
+                    f"{p['base']}/chat/completions",
+                    headers={"Authorization": f"Bearer {p['key']}", "Content-Type": "application/json"},
+                    json={"model": p["model"], "temperature": 0.2, "max_tokens": max_tokens,
+                          "response_format": {"type": "json_object"}, "messages": messages},
+                )
+            if resp.status_code >= 400:
+                errors.append(f"{p['name']}:HTTP{resp.status_code}")
+                continue
+            text = resp.json()["choices"][0]["message"]["content"]
+            if text and text.strip():
+                return text, p["name"]
+            errors.append(f"{p['name']}:empty")
+        except Exception as exc:
+            errors.append(f"{p['name']}:{type(exc).__name__}")
+    raise HTTPException(502, "all providers failed: " + ", ".join(errors))
 
 
 def parse_json(text: str) -> Dict[str, Any]:
@@ -116,7 +143,8 @@ def parse_json(text: str) -> Dict[str, Any]:
 
 @app.get("/health")
 async def health() -> Dict[str, Any]:
-    return {"ok": True, "model": MODEL, "base": BASE_URL, "token": bool(TOKEN)}
+    return {"ok": True, "model": MODEL, "base": BASE_URL, "token": bool(TOKEN),
+            "providers": [p["name"] for p in _providers()]}
 
 
 @app.post("/api/v1/intent")
@@ -124,14 +152,14 @@ async def intent(body: IntentRequest, authorization: Optional[str] = Header(None
     check_auth(authorization)
     system = ("You are the intent layer of an e-commerce OS. Classify the shopper message. "
               + INTENT_SCHEMA)
-    content = await call_model(
+    content, served = await call_model(
         [{"role": "system", "content": system}, {"role": "user", "content": body.message}],
         max_tokens=200,
     )
     raw = parse_json(content)
     out = normalize(raw, body.message, body.locale)
     out["intentSource"] = "omega"
-    out["model"] = MODEL
+    out["model"] = served
     return out
 
 
@@ -167,7 +195,7 @@ async def shop_chat(body: ChatRequest, authorization: Optional[str] = Header(Non
 
     raw = None
     for attempt in range(2):
-        content = await call_model(msgs, max_tokens=900)
+        content, served = await call_model(msgs, max_tokens=900)
         try:
             raw = parse_json(content)
             break
@@ -181,5 +209,5 @@ async def shop_chat(body: ChatRequest, authorization: Optional[str] = Header(Non
     out["reply"] = str(raw.get("reply") or "").strip()[:600]
     out["productIds"] = ids
     out["intentSource"] = "omega"
-    out["model"] = MODEL
+    out["model"] = served
     return out
