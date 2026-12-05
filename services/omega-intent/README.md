@@ -25,6 +25,8 @@ OMEGA_INTENT_BASE_URL=https://api.deepseek.com/v1
 OMEGA_INTENT_API_KEY=...        # DeepSeek key
 OMEGA_INTENT_MODEL=deepseek-flash
 OMEGA_INTENT_TOKEN=...          # 32 hex，服务间令牌
+# 可选：主模型失败时按顺序自动切换（JSON 数组）
+OMEGA_INTENT_FALLBACKS=[{"base":"https://open.bigmodel.cn/api/paas/v4","key":"...","model":"glm-4.6"}]
 ```
 
 ## 部署（HK 43.129.72.104）
@@ -53,3 +55,9 @@ location /omega-intent/ { proxy_pass http://127.0.0.1:8801/; proxy_read_timeout 
 - 智谱 glm-4.6 可用（1.3s）；glm-5.3-flash 6.8s JSON 失败，暂不用。
 - Kimi kimi-k2.6 可用但要求 temperature=1；MiniMax M3.1-Flash 10.7s JSON 失败。
 - 输出预算 900 tokens + JSON 解析失败重试一次，避免长回答被截断后回落。
+
+## 主备模型与可观测
+
+`_providers()` 先主模型、再按 `OMEGA_INTENT_FALLBACKS` 顺序逐个尝试；某家返回 HTTP≥400、异常或空文本则继续下一家，全部失败才 502（错误摘要含各家失败原因）。
+
+`/health` 返回 `providers` 列表；`/api/v1/intent` 与 `/api/v1/shop-chat` 的 `model` 字段是本次实际服务的模型名，便于核对是否发生降级。
